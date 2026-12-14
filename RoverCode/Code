@@ -1,0 +1,170 @@
+#include <Adafruit_NeoPixel.h>
+
+#define LED 13
+#define neo_pin 8
+#define POWER_PIN A0
+#define ESTOP_PIN 2
+#define MOTOR_PIN 3
+#define TRIG_PIN 9
+#define ECHO_PIN 10
+
+#define NUM_LEDS 8
+
+Adafruit_NeoPixel pixels(NUM_LEDS, neo_pin, NEO_GRB + NEO_KHZ800);
+
+void blink_LED();
+int rover_power();
+int e_stop_status(int e_stop_pin);
+int motor_relay_status();
+int proximity_alert();
+void rover_status_neopixel();
+
+int power_good = 0;
+int estop_value = HIGH;
+int motor_value = HIGH;
+int distance = -1;
+
+bool proximity_warning = false;
+
+unsigned long previousMillis = 0;
+bool ledState = LOW;
+
+void setup()
+{
+  Serial.begin(115200);
+
+  pinMode(LED, OUTPUT);
+  pinMode(ESTOP_PIN, INPUT_PULLUP);
+  pinMode(MOTOR_PIN, INPUT_PULLUP);
+
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+
+  pixels.begin();
+  pixels.setBrightness(40);
+  pixels.clear();
+  pixels.show();
+}
+
+void loop()
+{
+  blink_LED();
+
+  power_good = rover_power();
+  estop_value = e_stop_status(ESTOP_PIN);
+  distance = proximity_alert();
+  motor_value = motor_relay_status();
+
+  Serial.print("Power: ");
+  Serial.println(power_good);
+
+  Serial.print("E-stop: ");
+  Serial.println(estop_value == LOW ? "STOPPED" : "SAFE");
+
+  Serial.print("Motors: ");
+  Serial.println(motor_value == LOW ? "ON" : "OFF");
+
+  Serial.print("Distance: ");
+  Serial.println(distance);
+
+  rover_status_neopixel();
+
+  delay(100);
+}
+
+void blink_LED()
+{
+  unsigned long currentMillis = millis();
+
+  if (currentMillis - previousMillis >= 1000)
+  {
+    previousMillis = currentMillis;
+    ledState = !ledState;
+    digitalWrite(LED, ledState);
+  }
+}
+
+int rover_power()
+{
+  int read_power = analogRead(POWER_PIN);
+  return read_power;
+}
+
+int e_stop_status(int e_stop_pin)
+{
+  int status = digitalRead(e_stop_pin);
+  return status;
+}
+
+int motor_relay_status()
+{
+  int status = digitalRead(MOTOR_PIN);
+
+  if (estop_value == LOW || proximity_warning == true)
+  {
+    return HIGH;
+  }
+
+  return status;
+}
+
+int proximity_alert()
+{
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  long duration = pulseIn(ECHO_PIN, HIGH, 30000);
+
+  if (duration == 0)
+  {
+    proximity_warning = false;
+    return -1;
+  }
+
+  int distance_cm = duration * 0.0343 / 2;
+
+  proximity_warning = (distance_cm < 20);
+
+  return distance_cm;
+}
+
+void rover_status_neopixel()
+{
+  uint32_t powerColor =
+    (power_good > 100) ?
+    pixels.Color(0, 255, 0) :
+    pixels.Color(255, 0, 0);
+
+  pixels.setPixelColor(0, powerColor);
+  pixels.setPixelColor(1, powerColor);
+
+  uint32_t estopColor =
+    (estop_value == LOW) ?
+    pixels.Color(255, 0, 0) :
+    pixels.Color(0, 255, 0);
+
+  pixels.setPixelColor(2, estopColor);
+  pixels.setPixelColor(3, estopColor);
+
+  uint32_t motorColor =
+    (motor_value == LOW) ?
+    pixels.Color(0, 255, 0) :
+    pixels.Color(255, 100, 0);
+
+  pixels.setPixelColor(4, motorColor);
+  pixels.setPixelColor(5, motorColor);
+
+  uint32_t proximityColor =
+    proximity_warning ?
+    pixels.Color(255, 0, 0) :
+    pixels.Color(0, 0, 255);
+
+  pixels.setPixelColor(6, proximityColor);
+  pixels.setPixelColor(7, proximityColor);
+
+  pixels.show();
+}
